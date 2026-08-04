@@ -2,9 +2,9 @@
   "name": "react-native-vision-camera",
   "version": "5.0.11",
   "description": "VisionCamera is the fastest and most powerful Camera for react-native.",
-  "main": "lib/index",
-  "module": "lib/index",
-  "types": "lib/index.d.ts",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
   "react-native": "src/index",
   "source": "src/index",
   "files": [
