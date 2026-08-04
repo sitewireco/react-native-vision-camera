@@ -27,14 +27,26 @@ extension AVCaptureDevice {
     let promise = Promise<Void>()
 
     queue.async {
+      // 1. Lock the device.
       do {
-        // 1. Lock the device
         try self.lockForConfiguration()
-        defer {
-          // 3. Once the closure suspended, we can unlock the device again
-          self.unlockForConfiguration()
-        }
-        // 2. Call the closure and pass a `completion` callback
+      } catch {
+        // PATCH: Acquiring the device configuration lock failed — typically because the device is
+        // temporarily unavailable (in use by another app, or mid start/stop). For prop-driven
+        // control updates (zoom/torch/exposure), whose Promises are never awaited in JS, this is
+        // benign: log and resolve instead of leaking an uncaught Promise rejection. Mirrors
+        // HybridZoomGestureController, which also swallows device-lock failures.
+        logger.warning("withLock: could not lock AVCaptureDevice for configuration: \(error.localizedDescription)")
+        promise.resolve()
+        return
+      }
+      defer {
+        // 3. Once the closure suspended, we can unlock the device again
+        self.unlockForConfiguration()
+      }
+      do {
+        // 2. Call the closure and pass a `completion` callback. Genuine validation/capability
+        //    errors thrown here still reject the Promise.
         try closure(promise.resolve, promise.reject)
       } catch let error {
         promise.reject(withError: error)
@@ -65,8 +77,16 @@ extension AVCaptureDevice {
    */
   func withLock(_ queue: DispatchQueue, _ closure: @escaping () throws -> Void) -> Promise<Void> {
     return Promise.parallel(queue) {
-      try self.lockForConfiguration()
+      do {
+        try self.lockForConfiguration()
+      } catch {
+        // PATCH: see the 2-arg overload above — benign device-lock failure, log and no-op rather
+        // than leak an uncaught Promise rejection from a prop-driven control update.
+        logger.warning("withLock: could not lock AVCaptureDevice for configuration: \(error.localizedDescription)")
+        return
+      }
       defer { self.unlockForConfiguration() }
+      // Genuine errors thrown by the closure still propagate and reject the Promise.
       try closure()
     }
   }
