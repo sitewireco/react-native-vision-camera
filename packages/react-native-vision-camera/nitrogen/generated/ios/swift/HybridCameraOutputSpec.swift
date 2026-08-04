@@ -11,11 +11,11 @@ import NitroModules
 public protocol HybridCameraOutputSpec_protocol: HybridObject {
   // Properties
   var mediaType: MediaType { get }
-  var outputOrientation: CameraOrientation { get set }
+  var outputOrientation: CameraOrientation { get }
   var currentResolution: Size? { get }
 
   // Methods
-  
+  func setOutputOrientation(orientation: CameraOrientation) throws -> Promise<Void>
 }
 
 public extension HybridCameraOutputSpec_protocol {

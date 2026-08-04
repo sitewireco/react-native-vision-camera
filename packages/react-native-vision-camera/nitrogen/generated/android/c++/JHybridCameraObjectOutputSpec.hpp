@@ -54,12 +54,12 @@ namespace margelo::nitro::camera {
     // Properties
     MediaType getMediaType() override;
     CameraOrientation getOutputOrientation() override;
-    void setOutputOrientation(CameraOrientation outputOrientation) override;
     std::optional<Size> getCurrentResolution() override;
 
   public:
     // Methods
     void setOnObjectsScannedCallback(const std::optional<std::function<void(const std::vector<std::shared_ptr<HybridScannedObjectSpec>>& /* objects */)>>& onObjectsScanned) override;
+    std::shared_ptr<Promise<void>> setOutputOrientation(CameraOrientation orientation) override;
 
   private:
     jni::global_ref<JHybridCameraObjectOutputSpec::JavaPart> _javaPart;

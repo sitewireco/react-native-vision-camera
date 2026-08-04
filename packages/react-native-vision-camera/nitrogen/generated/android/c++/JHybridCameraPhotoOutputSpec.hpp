@@ -56,7 +56,6 @@ namespace margelo::nitro::camera {
     bool getSupportsCameraCalibrationDataDelivery() override;
     MediaType getMediaType() override;
     CameraOrientation getOutputOrientation() override;
-    void setOutputOrientation(CameraOrientation outputOrientation) override;
     std::optional<Size> getCurrentResolution() override;
 
   public:
@@ -64,6 +63,7 @@ namespace margelo::nitro::camera {
     std::shared_ptr<Promise<std::shared_ptr<HybridPhotoSpec>>> capturePhoto(const CapturePhotoSettings& settings, const CapturePhotoCallbacks& callbacks) override;
     std::shared_ptr<Promise<PhotoFile>> capturePhotoToFile(const CapturePhotoSettings& settings, const CapturePhotoCallbacks& callbacks) override;
     std::shared_ptr<Promise<void>> prepareSettings(const std::vector<CapturePhotoSettings>& settings) override;
+    std::shared_ptr<Promise<void>> setOutputOrientation(CameraOrientation orientation) override;
 
   private:
     jni::global_ref<JHybridCameraPhotoOutputSpec::JavaPart> _javaPart;

@@ -30,6 +30,9 @@ namespace margelo::nitro::camera { struct Size; }
 #include "JCameraOrientation.hpp"
 #include "Size.hpp"
 #include "JSize.hpp"
+#include <NitroModules/Promise.hpp>
+#include <NitroModules/JPromise.hpp>
+#include <NitroModules/JUnit.hpp>
 
 namespace margelo::nitro::camera {
 
@@ -71,10 +74,6 @@ namespace margelo::nitro::camera {
     auto __result = method(_javaPart);
     return __result->toCpp();
   }
-  void JHybridCameraObjectOutputSpec::setOutputOrientation(CameraOrientation outputOrientation) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JCameraOrientation> /* outputOrientation */)>("setOutputOrientation");
-    method(_javaPart, JCameraOrientation::fromCpp(outputOrientation));
-  }
   std::optional<Size> JHybridCameraObjectOutputSpec::getCurrentResolution() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JSize>()>("getCurrentResolution");
     auto __result = method(_javaPart);
@@ -85,6 +84,21 @@ namespace margelo::nitro::camera {
   void JHybridCameraObjectOutputSpec::setOnObjectsScannedCallback(const std::optional<std::function<void(const std::vector<std::shared_ptr<HybridScannedObjectSpec>>& /* objects */)>>& onObjectsScanned) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_std__vector_std__shared_ptr_HybridScannedObjectSpec__::javaobject> /* onObjectsScanned */)>("setOnObjectsScannedCallback_cxx");
     method(_javaPart, onObjectsScanned.has_value() ? JFunc_void_std__vector_std__shared_ptr_HybridScannedObjectSpec___cxx::fromCpp(onObjectsScanned.value()) : nullptr);
+  }
+  std::shared_ptr<Promise<void>> JHybridCameraObjectOutputSpec::setOutputOrientation(CameraOrientation orientation) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<JCameraOrientation> /* orientation */)>("setOutputOrientation");
+    auto __result = method(_javaPart, JCameraOrientation::fromCpp(orientation));
+    return [&]() {
+      auto __promise = Promise<void>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& /* unit */) {
+        __promise->resolve();
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
   }
 
 } // namespace margelo::nitro::camera

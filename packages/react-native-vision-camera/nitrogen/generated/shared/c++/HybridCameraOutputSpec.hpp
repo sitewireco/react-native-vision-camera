@@ -24,6 +24,7 @@ namespace margelo::nitro::camera { struct Size; }
 #include "CameraOrientation.hpp"
 #include "Size.hpp"
 #include <optional>
+#include <NitroModules/Promise.hpp>
 
 namespace margelo::nitro::camera {
 
@@ -54,12 +55,11 @@ namespace margelo::nitro::camera {
       // Properties
       virtual MediaType getMediaType() = 0;
       virtual CameraOrientation getOutputOrientation() = 0;
-      virtual void setOutputOrientation(CameraOrientation outputOrientation) = 0;
       virtual std::optional<Size> getCurrentResolution() = 0;
 
     public:
       // Methods
-      
+      virtual std::shared_ptr<Promise<void>> setOutputOrientation(CameraOrientation orientation) = 0;
 
     protected:
       // Hybrid Setup

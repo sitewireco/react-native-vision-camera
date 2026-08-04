@@ -54,7 +54,6 @@ namespace margelo::nitro::camera {
     // Properties
     MediaType getMediaType() override;
     CameraOrientation getOutputOrientation() override;
-    void setOutputOrientation(CameraOrientation outputOrientation) override;
     std::optional<Size> getCurrentResolution() override;
 
   public:
@@ -62,6 +61,7 @@ namespace margelo::nitro::camera {
     std::vector<VideoCodec> getSupportedVideoCodecs() override;
     std::shared_ptr<Promise<void>> setOutputSettings(const VideoOutputSettings& settings) override;
     std::shared_ptr<Promise<std::shared_ptr<HybridRecorderSpec>>> createRecorder(const RecorderSettings& settings) override;
+    std::shared_ptr<Promise<void>> setOutputOrientation(CameraOrientation orientation) override;
 
   private:
     jni::global_ref<JHybridCameraVideoOutputSpec::JavaPart> _javaPart;

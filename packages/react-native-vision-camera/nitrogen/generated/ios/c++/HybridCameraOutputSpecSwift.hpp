@@ -23,6 +23,7 @@ namespace margelo::nitro::camera { struct Size; }
 #include "CameraOrientation.hpp"
 #include "Size.hpp"
 #include <optional>
+#include <NitroModules/Promise.hpp>
 
 #include "VisionCamera-Swift-Cxx-Umbrella.hpp"
 
@@ -78,9 +79,6 @@ namespace margelo::nitro::camera {
       auto __result = _swiftPart.getOutputOrientation();
       return static_cast<CameraOrientation>(__result);
     }
-    inline void setOutputOrientation(CameraOrientation outputOrientation) noexcept override {
-      _swiftPart.setOutputOrientation(static_cast<int>(outputOrientation));
-    }
     inline std::optional<Size> getCurrentResolution() noexcept override {
       auto __result = _swiftPart.getCurrentResolution();
       return __result;
@@ -88,7 +86,14 @@ namespace margelo::nitro::camera {
 
   public:
     // Methods
-    
+    inline std::shared_ptr<Promise<void>> setOutputOrientation(CameraOrientation orientation) override {
+      auto __result = _swiftPart.setOutputOrientation(static_cast<int>(orientation));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
 
   private:
     VisionCamera::HybridCameraOutputSpec_cxx _swiftPart;
