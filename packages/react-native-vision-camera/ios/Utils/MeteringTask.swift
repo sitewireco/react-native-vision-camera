@@ -262,12 +262,19 @@ final class MeteringTask {
         options: [.new]
       ) { [weak self] _, _ in
         guard let self else { return }
-        if device.isAdjustingExposure {
-          self.onMeteringAdjusting(for: .ae)
-        } else {
-          self.onMeteringSettled(for: .ae)
+        // PATCH (issue #3977, merged upstream in 5.2.1): serialize the AE/AF/AWB KVO callbacks onto
+        // the session queue. AVFoundation delivers these on an internal queue, so mutating metering
+        // state + `device.lockForConfiguration()` (via update()) inline races the poll timer (which
+        // runs on `self.queue`) and session configure/teardown. Hopping onto `self.queue` matches
+        // what the poll timer already uses and what 5.2.1 does.
+        self.queue.async {
+          if self.device.isAdjustingExposure {
+            self.onMeteringAdjusting(for: .ae)
+          } else {
+            self.onMeteringSettled(for: .ae)
+          }
+          self.update()
         }
-        self.update()
       })
   }
 
@@ -291,12 +298,15 @@ final class MeteringTask {
         options: [.new]
       ) { [weak self] _, _ in
         guard let self else { return }
-        if device.isAdjustingFocus {
-          self.onMeteringAdjusting(for: .af)
-        } else {
-          self.onMeteringSettled(for: .af)
+        // PATCH (issue #3977): serialize KVO callback onto the session queue — see AE observer above.
+        self.queue.async {
+          if self.device.isAdjustingFocus {
+            self.onMeteringAdjusting(for: .af)
+          } else {
+            self.onMeteringSettled(for: .af)
+          }
+          self.update()
         }
-        self.update()
       })
   }
 
@@ -316,12 +326,15 @@ final class MeteringTask {
         options: [.new]
       ) { [weak self] _, _ in
         guard let self else { return }
-        if device.isAdjustingWhiteBalance {
-          self.onMeteringAdjusting(for: .awb)
-        } else {
-          self.onMeteringSettled(for: .awb)
+        // PATCH (issue #3977): serialize KVO callback onto the session queue — see AE observer above.
+        self.queue.async {
+          if self.device.isAdjustingWhiteBalance {
+            self.onMeteringAdjusting(for: .awb)
+          } else {
+            self.onMeteringSettled(for: .awb)
+          }
+          self.update()
         }
-        self.update()
       })
   }
 
