@@ -16,12 +16,12 @@ final class HybridCameraObjectOutput: HybridCameraObjectOutputSpec, NativeCamera
   let output: AVCaptureMetadataOutput
   let requiresAudioInput: Bool = false
   let requiresDepthFormat: Bool = false
-  var outputOrientation: CameraOrientation = .up {
-    didSet {
-      guard let connection = output.connection(with: .metadataObject) else { return }
-      // TODO: Should we apply that within the CameraSession's DispatchQueue? Batch it?
-      try? connection.setOrientation(outputOrientation)
-    }
+  var outputOrientation: CameraOrientation = .up
+
+  // PATCH: awaitable orientation write — applies on the session queue; Promise resolves once applied.
+  func setOutputOrientation(orientation: CameraOrientation) -> Promise<Void> {
+    outputOrientation = orientation
+    return HybridCameraSession.applyOrientation(orientation, to: output.connection(with: .metadataObject))
   }
   var currentResolution: Size? {
     guard let connection = output.connection(with: .metadataObject) else { return nil }

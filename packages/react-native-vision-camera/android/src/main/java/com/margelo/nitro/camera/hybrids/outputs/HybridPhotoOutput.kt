@@ -49,6 +49,13 @@ class HybridPhotoOutput(
       field = value
       imageCapture?.targetRotation = value.surfaceRotation
     }
+
+  // PATCH: outputOrientation is now an awaitable method (matches the CameraOutput spec). Assigning
+  // runs the setter above, which applies the rotation to the CameraX use case synchronously.
+  override fun setOutputOrientation(orientation: CameraOrientation): Promise<Unit> {
+    outputOrientation = orientation
+    return Promise.resolved()
+  }
   override val currentResolution: Size?
     get() = imageCapture?.resolutionInfo?.resolution?.toSize()
 

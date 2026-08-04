@@ -250,7 +250,10 @@ export function useCamera({
   useEffect(() => {
     if (orientation == null) return
     for (const output of outputs) {
-      output.outputOrientation = orientation
+      // PATCH: outputOrientation is now applied via an awaitable method (serialized on the session
+      // queue). This reactive update fires and forgets; a caller that needs the orientation applied
+      // before acting (e.g. before a capture) can await the returned Promise.
+      void output.setOutputOrientation(orientation)
     }
   }, [orientation, outputs])
 

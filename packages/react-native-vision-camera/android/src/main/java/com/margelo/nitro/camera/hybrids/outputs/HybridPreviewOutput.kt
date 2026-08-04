@@ -14,6 +14,8 @@ import com.margelo.nitro.camera.extensions.converters.toMirrorMode
 import com.margelo.nitro.camera.extensions.converters.toSize
 import com.margelo.nitro.camera.public.NativeCameraOutput
 import com.margelo.nitro.camera.public.NativePreviewOutput
+import com.margelo.nitro.core.Promise
+import com.margelo.nitro.core.resolved
 
 class HybridPreviewOutput :
   HybridCameraPreviewOutputSpec(),
@@ -26,6 +28,11 @@ class HybridPreviewOutput :
       // Setting orientation in a Preview output does nothing.
       // It is controlled by the PreviewView.
     }
+
+  // PATCH: A Preview output's orientation is controlled by the PreviewView, so this is a no-op.
+  override fun setOutputOrientation(orientation: CameraOrientation): Promise<Unit> {
+    return Promise.resolved()
+  }
   override val mirrorMode: MirrorMode = MirrorMode.AUTO
   override val currentResolution: Size?
     get() = preview?.resolutionInfo?.resolution?.toSize()
