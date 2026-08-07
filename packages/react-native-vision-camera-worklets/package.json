@@ -2,9 +2,9 @@
   "name": "react-native-vision-camera-worklets",
   "version": "5.0.11",
   "description": "react-native-worklets integration for react-native-vision-camera frame processing and threading APIs.",
-  "main": "lib/index",
-  "module": "lib/index",
-  "types": "lib/index.d.ts",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
   "react-native": "src/index",
   "source": "src/index",
   "files": [

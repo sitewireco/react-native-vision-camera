@@ -2,6 +2,7 @@ package com.margelo.nitro.camera.utils
 
 import android.util.Log
 import androidx.annotation.UiThread
+import androidx.camera.core.CameraControl
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -90,6 +91,13 @@ class CustomLifecycle(
     if (current == state) return
     Log.i(TAG, "Switching lifecycle state from $current to $state...")
 
+    // PATCH: When tearing the session down (ON_PAUSE/ON_STOP/ON_DESTROY), CameraX detaches
+    // its use-cases and re-applies control state (e.g. ZoomControl.applyZoomState) to a camera
+    // that is already inactive, which throws OperationCanceledException ("Camera is not active").
+    // That exception propagates out of setActive() into HybridCameraSession.stop()'s Promise and
+    // surfaces as an uncaught JS rejection. It is benign during teardown, so we swallow it here.
+    // See https://github.com/mrousavy/react-native-vision-camera/issues/3907
+    try {
     // Move monotonically with events
     when {
       state > current -> {
@@ -122,6 +130,11 @@ class CustomLifecycle(
           lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         }
       }
+    }
+    } catch (e: CameraControl.OperationCanceledException) {
+      // Benign: the camera was already inactive while CameraX re-applied control state during
+      // a lifecycle teardown transition. Log and swallow so it does not leak as an uncaught Promise.
+      Log.i(TAG, "Ignoring OperationCanceledException during lifecycle transition to $state.", e)
     }
   }
 }

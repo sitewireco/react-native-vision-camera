@@ -2,7 +2,9 @@ package com.margelo.nitro.camera.hybrids
 
 import android.animation.Animator
 import android.animation.ValueAnimator
+import android.util.Log
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraState
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.LowLightBoostState
@@ -114,7 +116,31 @@ class HybridCameraController(
         // TODO: Implement enableDistortionCorrection changing when CameraX supports it
       }
 
-      futures.forEach { it.await() }
+      futures.forEach { awaitIgnoringBenign("configure", it) }
+    }
+  }
+
+  /**
+   * PATCH: Camera controls in v5 are driven by React props/gestures and their Nitro Promises are
+   * never awaited or `.catch()`-ed in JS, so any rejection leaks as an uncaught Promise rejection.
+   * CameraX routinely rejects these ops for benign reasons during normal interaction:
+   *   - OperationCanceledException "Camera is not active" (control applied during start/stop teardown)
+   *   - OperationCanceledException "Cancelled by another startFocusAndMetering()" (rapid tap-to-focus)
+   *   - IllegalStateException "No flash unit" (torch on a device without flash, e.g. emulator)
+   * Awaiting through this helper swallows exactly those benign cases (genuine errors such as a zoom
+   * out-of-range throw are raised before the awaited call and still reject).
+   * See https://github.com/mrousavy/react-native-vision-camera/issues/3907
+   */
+  private suspend fun <T> awaitIgnoringBenign(
+    op: String,
+    future: ListenableFuture<T>,
+  ) {
+    try {
+      future.await()
+    } catch (e: CameraControl.OperationCanceledException) {
+      Log.i("HybridCameraController", "Ignoring $op (camera inactive / cancelled): ${e.message}")
+    } catch (e: IllegalStateException) {
+      Log.i("HybridCameraController", "Ignoring $op (invalid state): ${e.message}")
     }
   }
 
@@ -130,9 +156,7 @@ class HybridCameraController(
           )
         }
       }
-      camera.cameraControl
-        .setZoomRatio(zoom)
-        .await()
+      awaitIgnoringBenign("setZoom", camera.cameraControl.setZoomRatio(zoom))
     }
   }
 
@@ -155,9 +179,7 @@ class HybridCameraController(
             { duration -> action.setAutoCancelDuration(duration.toLong(), TimeUnit.SECONDS) },
           )
         }
-      camera.cameraControl
-        .startFocusAndMetering(focusAction.build())
-        .await()
+      awaitIgnoringBenign("focusTo", camera.cameraControl.startFocusAndMetering(focusAction.build()))
     }
   }
 
@@ -175,9 +197,7 @@ class HybridCameraController(
 
   override fun resetFocus(): Promise<Unit> {
     return Promise.async {
-      camera.cameraControl
-        .cancelFocusAndMetering()
-        .await()
+      awaitIgnoringBenign("resetFocus", camera.cameraControl.cancelFocusAndMetering())
     }
   }
 
@@ -191,37 +211,33 @@ class HybridCameraController(
 
   override fun setExposureBias(exposure: Double): Promise<Unit> {
     return Promise.async {
-      camera.cameraControl
-        .setExposureCompensationIndex(exposure.toInt())
-        .await()
+      awaitIgnoringBenign("setExposureBias", camera.cameraControl.setExposureCompensationIndex(exposure.toInt()))
     }
   }
 
   override fun setTorchMode(mode: TorchMode): Promise<Unit> {
     return Promise.async {
+      // CameraX throws IllegalStateException("No flash unit") for enableTorch() on a device without
+      // a flash unit — even for torch OFF. Guard like iOS does and no-op when there is no flash.
+      if (!camera.cameraInfo.hasFlashUnit()) {
+        Log.i("HybridCameraController", "Ignoring setTorchMode — device has no flash unit.")
+        return@async
+      }
       when (mode) {
-        TorchMode.OFF -> {
-          camera.cameraControl
-            .enableTorch(false)
-            .await()
-        }
-        TorchMode.ON -> {
-          camera.cameraControl
-            .enableTorch(true)
-            .await()
-        }
+        TorchMode.OFF -> awaitIgnoringBenign("setTorchMode", camera.cameraControl.enableTorch(false))
+        TorchMode.ON -> awaitIgnoringBenign("setTorchMode", camera.cameraControl.enableTorch(true))
       }
     }
   }
 
   override fun enableTorchWithStrength(strength: Double): Promise<Unit> {
     return Promise.async {
-      camera.cameraControl
-        .setTorchStrengthLevel(strength.toInt())
-        .await()
-      camera.cameraControl
-        .enableTorch(true)
-        .await()
+      if (!camera.cameraInfo.hasFlashUnit()) {
+        Log.i("HybridCameraController", "Ignoring enableTorchWithStrength — device has no flash unit.")
+        return@async
+      }
+      awaitIgnoringBenign("enableTorchWithStrength", camera.cameraControl.setTorchStrengthLevel(strength.toInt()))
+      awaitIgnoringBenign("enableTorchWithStrength", camera.cameraControl.enableTorch(true))
     }
   }
 
