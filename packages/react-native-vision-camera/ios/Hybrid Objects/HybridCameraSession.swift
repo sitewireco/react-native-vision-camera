@@ -10,6 +10,51 @@ import NitroModules
 
 final class HybridCameraSession: HybridCameraSessionSpec {
   let session: AVCaptureSession
+
+  // PATCH: Session ownership model.
+  //
+  // Ownership rule for every unit of work this class runs on `Self.queue` — start(), stop(),
+  // configure(), and teardown: the work holds a strong reference to the `AVCaptureSession` for the
+  // *entire duration* of that work, so no in-flight work ever runs against a session that some other
+  // reference could deallocate underneath it. That is the only guarantee we can make and the only one
+  // we rely on. We never assume we hold the only reference to the session, nor the last one, nor that
+  // releasing our reference is what deallocs it — none of those are guarantees we can make. Each site
+  // takes that reference the same way: bind `let session = self.session` before the async hop and let
+  // the work capture it. (We deliberately do NOT wrap this in a shared "run on the session queue"
+  // helper: such a helper reads as callable from anywhere, including code already on `Self.queue`,
+  // where it would silently `async`-defer instead of running inline — a reentrancy footgun with no
+  // recursion guard.) start()/stop() and teardown bind it directly; configure() holds it for its
+  // duration through the `self` its body needs.
+  //
+  // Teardown is the reason the rule matters. Deallocating the session while it still has I/O attached
+  // — or a preview layer still bound to it via `setSessionWithNoConnection` — is fatal:
+  // `-[AVCaptureSession dealloc]` detaches that I/O and AVFoundation asserts (SIGABRT in
+  // `-[AVCaptureOutput detachFromFigCaptureSession:]` on FigCaptureSessionSyncQueue). performTeardown()
+  // holds its own session reference and, while holding it, makes the session INERT: it detaches every
+  // output/input/connection on `Self.queue` (serialized with any in-flight configure()/start()), then
+  // terminates every registered preview output — each atomically claims its terminal transition and
+  // hops its own cleanup (remove-from-view, then unbind `.session`) to the main queue, so the CALayer
+  // is mutated on main and only while uninstalled (see NativePreviewViewOutput.terminate /
+  // HybridCameraPreviewOutput). Once it has run,
+  // the session has nothing to detach and nothing bound to it, so its eventual dealloc — by whatever
+  // reference, on whatever thread, whenever — does no work. We make no claim about which reference
+  // that is or when it happens.
+  //
+  // Teardown runs eagerly at `dispose()` (React unmount, while the graph is still alive); `deinit` is
+  // only the fallback for the never-disposed case. That is why performTeardown() captures `session`
+  // and `previewState` rather than `self`: capturing `self` in an escaping closure from `deinit` would
+  // resurrect a deallocating object.
+  //
+  // `previewState` holds the bound preview outputs and the run-once flag. It is touched ONLY on
+  // `Self.queue` — registerPreviewOutput() runs there (via configure()), and performTeardown() reads
+  // it inside its own `Self.queue.async` block — so it needs no lock. Terminating is dispose-only
+  // (never on reconfigure), so every `configure()` leaves outputs alive and rebindable.
+  private final class TeardownState {
+    var previewOutputs: [any NativePreviewViewOutput] = []
+    var didTearDown = false
+  }
+  private let previewState = TeardownState()
+
   private static let queue: DispatchQueue = DispatchQueue(
     label: "com.margelo.camera.session",
     qos: .userInteractive,
@@ -53,6 +98,71 @@ final class HybridCameraSession: HybridCameraSessionSpec {
     super.init()
   }
 
+  // PATCH: Nitro's eager, manual disposal hook, called from JS at `<Camera>` unmount (see
+  // useCameraSession.ts). The intended teardown point: it runs while the session still has live owners
+  // (the JS hybrid object, the preview layers, the `session` ivar), so nothing is racing to dealloc it
+  // as we make it inert. `deinit` is only the fallback.
+  func dispose() {
+    performTeardown()
+  }
+
+  deinit {
+    // Fallback for when JS never called dispose(). performTeardown() enqueues an idempotent block on
+    // Self.queue (guarded by previewState.didTearDown), so if dispose() already ran this is a no-op.
+    // It captures `session` + `previewState`, never `self`, so it is safe to start from here.
+    performTeardown()
+  }
+
+  // PATCH: Registered from updateOutputs() at `setSessionWithNoConnection` bind time — always on
+  // `Self.queue`, the only queue that touches `previewState`, so no lock is needed. Append-only with
+  // dedup: the set is a superset of the currently-bound preview outputs, which is the safe direction —
+  // terminating an output whose layer is already gone is a harmless no-op, whereas MISSING a
+  // still-bound one would leave its layer holding the session.
+  private func registerPreviewOutput(_ output: any NativePreviewViewOutput) {
+    if !previewState.previewOutputs.contains(where: { $0 === output }) {
+      previewState.previewOutputs.append(output)
+    }
+  }
+
+  // PATCH: Make the session inert on the session queue, holding an explicit strong reference to it —
+  // and to `previewState` — for the duration of the work (the ownership rule above), never capturing
+  // `self`, so it is safe to invoke from `deinit`. Idempotent via `previewState.didTearDown`, which is
+  // only ever touched on `Self.queue`, so dispose() and the deinit fallback cannot double-run it. The
+  // preview unbind runs here too, on the session queue, symmetric with the bind
+  // (`setSessionWithNoConnection` in updateOutputs) — so clearing `.session` is serialized with
+  // configuration and never races it.
+  private func performTeardown() {
+    let session = self.session
+    let previewState = self.previewState
+    Self.queue.async {
+      guard !previewState.didTearDown else { return }
+      previewState.didTearDown = true
+      if session.isRunning {
+        session.stopRunning()
+      }
+      session.beginConfiguration()
+      for connection in session.connections {
+        session.removeConnection(connection)
+      }
+      for output in session.outputs {
+        session.removeOutput(output)
+      }
+      for input in session.inputs {
+        session.removeInput(input)
+      }
+      session.commitConfiguration()
+      // Terminate every registered preview output. terminate() atomically claims the transition and
+      // hops its own CALayer cleanup (remove-from-view, then unbind `.session`) to the main queue, so
+      // it is safe to call here on the session queue and we do NOT gate on isTerminated. Sequenced
+      // after the session-queue I/O teardown, so the unbind never races configure().
+      let outputs = previewState.previewOutputs
+      previewState.previewOutputs.removeAll()
+      for output in outputs {
+        output.terminate()
+      }
+    }
+  }
+
   var isRunning: Bool {
     return session.isRunning
   }
@@ -62,6 +172,14 @@ final class HybridCameraSession: HybridCameraSessionSpec {
     -> Promise<[any HybridCameraControllerSpec]>
   {
     return Promise.parallel(Self.queue) {
+      // PATCH: Refuse to configure once teardown has run. Both run on Self.queue, so reading
+      // `didTearDown` here is safe. Without this, a configure() enqueued after performTeardown() would
+      // re-add inputs/outputs and re-bind a preview layer that the (idempotent) teardown will never
+      // unbind — leaving the session non-inert and re-arming the dealloc crash.
+      guard !self.previewState.didTearDown else {
+        throw RuntimeError.error(withMessage: "CameraSession has been disposed and can no longer be configured!")
+      }
+
       guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
         throw RuntimeError.error(withMessage: "Camera Permission not yet granted!")
       }
@@ -227,20 +345,19 @@ final class HybridCameraSession: HybridCameraSessionSpec {
 
   // pragma MARK: Start/Stop
   func start() -> Promise<Void> {
+    // Own the session explicitly for the duration of this work (the ownership rule above).
+    let session = self.session
     return Promise.parallel(Self.queue) {
-      if self.session.isRunning {
-        return
-      }
-      self.session.startRunning()
+      guard !session.isRunning else { return }
+      session.startRunning()
     }
   }
 
   func stop() -> Promise<Void> {
+    let session = self.session
     return Promise.parallel(Self.queue) {
-      if !self.session.isRunning {
-        return
-      }
-      self.session.stopRunning()
+      guard session.isRunning else { return }
+      session.stopRunning()
     }
   }
 
@@ -317,6 +434,12 @@ final class HybridCameraSession: HybridCameraSessionSpec {
         if !containsOutput {
           // 3.1. It doesn't exist yet - add it to the session..
           try session.addOutputWithNoConnections(output)
+          // PATCH: Register the preview layer at its bind moment (setSessionWithNoConnection runs
+          // inside addOutputWithNoConnections). Doing it here — rather than at the end of configure()
+          // — keeps the teardown set exhaustive even if a later step of configure() throws.
+          if let previewOutput = output as? any NativePreviewViewOutput {
+            self.registerPreviewOutput(previewOutput)
+          }
         }
       }
     }

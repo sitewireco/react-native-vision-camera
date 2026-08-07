@@ -125,7 +125,15 @@ final class HybridPreviewView: HybridPreviewViewSpec {
 
   private func updatePreviewLayer() {
     DispatchQueue.main.async {
-      if let previewLayer = self.previewLayer {
+      // PATCH: Refuse to (re)install a terminated preview layer. `isTerminated` is a best-effort read
+      // (the terminal flip happens atomically on the session queue, not here), so an install that
+      // reads it as false may still race a terminate. That is safe: any install that observes the flip
+      // skips here, and any that slips through before it is undone by terminate()'s `removeFromSuperlayer`,
+      // which runs on this same main queue after the flip — so no terminated layer stays installed.
+      if let nativeOutput = self.previewOutput as? any NativePreviewViewOutput,
+        !nativeOutput.isTerminated
+      {
+        let previewLayer = nativeOutput.previewLayer
         // Remove all sublayers that are not our AVCaptureVideoPreviewLayer
         self.view.layer.sublayers?.removeAll { $0 != previewLayer }
         if self.view.layer.sublayers?.contains(previewLayer) != true {
