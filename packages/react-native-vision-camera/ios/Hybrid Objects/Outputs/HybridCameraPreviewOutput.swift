@@ -13,13 +13,13 @@ final class HybridCameraPreviewOutput: HybridCameraPreviewOutputSpec, NativePrev
   let previewLayer: AVCaptureVideoPreviewLayer
   private let orientationManager = HybridInterfaceOrientationManager()
   var outputOrientation: CameraOrientation {
-    get {
-      return previewLayer.connection?.orientation ?? .up
-    }
-    set {
-      // Setting orientation on a Preview output does nothing,
-      // as its orientation is always driven by the `orientationManager`.
-    }
+    return previewLayer.connection?.orientation ?? .up
+  }
+
+  // PATCH: A Preview output's orientation is always driven by the `orientationManager`, so setting it
+  // from JS is a no-op; the Promise resolves immediately (applied to no connection).
+  func setOutputOrientation(orientation: CameraOrientation) -> Promise<Void> {
+    return HybridCameraSession.applyOrientation(orientation, to: nil)
   }
   var currentResolution: Size? {
     guard let connection = previewLayer.connection else { return nil }

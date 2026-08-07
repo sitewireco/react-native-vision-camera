@@ -17,6 +17,30 @@ final class HybridCameraSession: HybridCameraSessionSpec {
     autoreleaseFrequency: .inherit,
     target: nil)
 
+  // PATCH: Applies `orientation` to `connection` on the shared serial session queue
+  // (`com.margelo.camera.session`) — the same queue as configure()/start()/stop()/deinit. Outputs
+  // and the preview view call this to apply rotation that arrives on the JS or main thread without
+  // mutating the AVCaptureConnection concurrently with session (re)configuration. Deliberately the
+  // only session-queue entry point exposed to them: it can only set an orientation, so it can't be
+  // misused to run arbitrary work on — or synchronously block — the queue. No-op if `connection` is nil.
+  //
+  // Returns a `Promise<Void>` that resolves once the write has run on the queue, so a caller that
+  // needs the orientation applied before it acts (e.g. a capture) can await it. It is intentionally
+  // not applied synchronously — that would risk deadlocking the caller's thread against the session
+  // queue. The `outputOrientation` didSets discard the Promise (`@discardableResult`) because the
+  // Nitro `outputOrientation` boundary is a synchronous property setter, not an awaitable method, so
+  // JS cannot await it today; making JS-set orientation awaitable would mean turning that property
+  // into an async Nitro method.
+  @discardableResult
+  static func applyOrientation(_ orientation: CameraOrientation, to connection: AVCaptureConnection?)
+    -> Promise<Void>
+  {
+    return Promise.parallel(queue) {
+      guard let connection else { return }
+      try? connection.setOrientation(orientation)
+    }
+  }
+
   init(enableMultiCam: Bool) {
     if enableMultiCam {
       self.session = AVCaptureMultiCamSession()

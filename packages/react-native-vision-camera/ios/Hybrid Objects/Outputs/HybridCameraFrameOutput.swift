@@ -21,14 +21,13 @@ final class HybridCameraFrameOutput: HybridCameraFrameOutputSpec, NativeCameraOu
   lazy var thread: any HybridNativeThreadSpec = {
     return HybridNativeThread(queue: queue)
   }()
-  var outputOrientation: CameraOrientation = .up {
-    didSet {
-      guard let connection = output.connection(with: .video) else { return }
-      if options.enablePhysicalBufferRotation {
-        // TODO: Should we apply that within the CameraSession's DispatchQueue? Batch it?
-        try? connection.setOrientation(outputOrientation)
-      }
-    }
+  var outputOrientation: CameraOrientation = .up
+
+  // PATCH: awaitable orientation write — applies on the session queue; Promise resolves once applied.
+  func setOutputOrientation(orientation: CameraOrientation) -> Promise<Void> {
+    outputOrientation = orientation
+    let connection = options.enablePhysicalBufferRotation ? output.connection(with: .video) : nil
+    return HybridCameraSession.applyOrientation(orientation, to: connection)
   }
   var currentResolution: Size? {
     guard let connection = output.connection(with: .video) else { return nil }

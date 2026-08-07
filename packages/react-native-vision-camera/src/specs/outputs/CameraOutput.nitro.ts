@@ -39,7 +39,15 @@ export interface CameraOutput
    * property via the `Frame` object, unless explicitly configured to
    * physically rotate buffers.
    */
-  outputOrientation: CameraOrientation
+  readonly outputOrientation: CameraOrientation
+  /**
+   * Sets this {@linkcode CameraOutput}'s {@linkcode outputOrientation} and applies it on the
+   * {@linkcode CameraSession}'s serial queue, so the write is serialized against session
+   * (re)configuration rather than racing it on the caller's thread. The returned `Promise`
+   * resolves once the orientation has been applied, so callers can await it before acting on the
+   * new orientation (e.g. before capturing).
+   */
+  setOutputOrientation(orientation: CameraOrientation): Promise<void>
   /**
    * The resolution that the underlying capture pipeline has resolved
    * this {@linkcode CameraOutput} to, in sensor-native (un-rotated) pixels,

@@ -16,8 +16,8 @@ namespace margelo::nitro::camera {
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridGetter("mediaType", &HybridCameraOutputSpec::getMediaType);
       prototype.registerHybridGetter("outputOrientation", &HybridCameraOutputSpec::getOutputOrientation);
-      prototype.registerHybridSetter("outputOrientation", &HybridCameraOutputSpec::setOutputOrientation);
       prototype.registerHybridGetter("currentResolution", &HybridCameraOutputSpec::getCurrentResolution);
+      prototype.registerHybridMethod("setOutputOrientation", &HybridCameraOutputSpec::setOutputOrientation);
     });
   }
 

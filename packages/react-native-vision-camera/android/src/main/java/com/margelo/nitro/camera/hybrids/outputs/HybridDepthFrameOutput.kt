@@ -22,6 +22,8 @@ import com.margelo.nitro.camera.hybrids.instances.HybridDepthFrame
 import com.margelo.nitro.camera.public.NativeCameraOutput
 import com.margelo.nitro.camera.utils.DepthImageReaderProxy
 import com.margelo.nitro.camera.utils.IdentifiableExecutor
+import com.margelo.nitro.core.Promise
+import com.margelo.nitro.core.resolved
 
 @SuppressLint("RestrictedApi")
 class HybridDepthFrameOutput(
@@ -37,6 +39,13 @@ class HybridDepthFrameOutput(
       field = value
       imageAnalysis?.targetRotation = value.surfaceRotation
     }
+
+  // PATCH: outputOrientation is now an awaitable method (matches the CameraOutput spec). Assigning
+  // runs the setter above, which applies the rotation to the CameraX use case synchronously.
+  override fun setOutputOrientation(orientation: CameraOrientation): Promise<Unit> {
+    outputOrientation = orientation
+    return Promise.resolved()
+  }
   override val currentResolution: Size?
     get() = imageAnalysis?.resolutionInfo?.resolution?.toSize()
   override var mirrorMode: MirrorMode = MirrorMode.AUTO
